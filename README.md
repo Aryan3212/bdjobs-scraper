@@ -1,3 +1,5 @@
+
+
 # Disclaimer: This scraper is bound to be brittle and may break if any of the APIs change
 
 Uploaded an existing dataset on Kaggle: https://www.kaggle.com/datasets/aryanrahman/bdjobs-all-job-listings-20-november-5pm
@@ -8,7 +10,7 @@ Requirements:
 Commands:
 - Create virtual environment: `python3 -m venv venv`
 - Install dependencies: `pip install -r requirements.txt`
-- Run tests: `python3 -m unittest -v tests/test.py`
+- Run tests: `PYTHONPATH=. python tests/test.py`
 - Run script: `python3 scraper/bdjobs.py`
 
 # bdjobs-scraper
