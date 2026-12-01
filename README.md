@@ -1,195 +1,59 @@
-# Disclaimer: This scraper is bound to be brittle and may break if any of the APIs change
-
-Uploaded an existing dataset on Kaggle: https://www.kaggle.com/datasets/aryanrahman/bdjobs-all-job-listings-20-november-5pm
-
-Requirements:
-- Python 3.10+
-
-Commands:
-- Create virtual environment: `python3 -m venv venv`
-- Install dependencies: `pip install -r requirements.txt`
-- Run tests: `python3 -m unittest -v tests/test.py`
-- Run script: `python3 scraper/bdjobs.py`
-
 # bdjobs-scraper
+DISCLAIMER: This is obviously only for educational and research purposes.
 
-**DISCLAIMER:** This is for educational and research purposes only.
+Asynchronous Python scraper for collecting Bangladesh job market listings from BDJobs.com via its internal JSON APIs. Outputs a UTF-8 CSV containing 31+ normalized fields per listing.
 
-A scraper for BDJobs.com that uses their REST API to collect comprehensive job market data from Bangladesh. The scraper extracts 31+ fields per job including salary, requirements, company info, and more.
+> **Disclaimer:** For educational and research purposes only. Please respect BDJobs.com's terms of service.
 
-## Usage
-
-## Installation
+## Quick Start
 
 ```bash
-# Clone the repo
-git clone git@github.com:Aryan3212/bdjobs-scraper.git
+git clone https://github.com/Aryan3212/bdjobs-scraper.git
 cd bdjobs-scraper
-
-# Create virtual environment
 python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
-### Full Scrape
 
-Scrapes all ~5,500 jobs (takes ~20-30 minutes):
+### Run Full Scrape
+
+Fetches all paginated listing IDs, retrieves full job details in concurrent batches, and writes `dataset/bdjobs-<timestamp>.csv` (~5,500–6,000 jobs, ~10 minutes, ~13 MB):
 
 ```bash
 python scraper/bdjobs.py
 ```
 
-Output: `dataset/bdjobs-{timestamp}.csv`
+### Run a Quick Sample
 
-### Test with Small Sample
-
-Edit `test_quick.py` to configure:
-
-```python
-TEST_PAGES = 1        # Number of pages to fetch (50 jobs/page)
-TEST_JOBS_LIMIT = 5   # Max jobs to process (or None for all)
-```
-
-Then run:
+Adjust `TEST_PAGES` and `TEST_JOBS_LIMIT` in `test_quick.py`, then run:
 
 ```bash
 python test_quick.py
 ```
 
-Output: `dataset/bdjobs-test-{timestamp}.csv`
+Writes `dataset/bdjobs-test-<timestamp>.csv`.
 
-### Run Tests
+### Run Unit Tests
 
 ```bash
 PYTHONPATH=. python tests/test.py
 ```
 
+## How It Works
 
-## Performance
+BDJobs serves listings through a client-rendered Angular SPA backed by two public JSON endpoints:
 
-- **List API**: ~110 pages × 0.25s = ~28 seconds
-- **Details API**: ~5,500 jobs in batches of 20 = ~5-8 minutes
-- **Total Time**: ~10 minutes for complete dataset
-- **Output Size**: ~13MB CSV with all jobs
+1. **List endpoint** (`JobSearch/GetJobSearch?isPro=1&rpp=50&pg=<page>`): Paginates through regular and premium listings (0.25s delay between pages) to collect job IDs.
+2. **Details endpoint** (`JobSubsystem/jobDetails?jobId=<id>`): Fetches structured JSON per job in parallel batches of 20 using an `aiohttp` connection pool (`limit=5`) with up to 10 retry passes for failed requests.
+3. **Normalization & Export**: Strips embedded HTML tags with BeautifulSoup and writes a UTF-8 CSV (preserving Bengali text) with alphabetically sorted columns.
 
-## Technical Notes
-## How We Found The API
+## Extracted Fields (31+)
 
-The BDJobs website underwent a major overhaul, migrating from server-side rendered pages to an Angular SPA. This initially broke our HTML-based scraper, but led us to discover a much better solution.
-
-### Discovery Process
-
-1. **Initial Problem**: The website changed to use JavaScript-rendered pages, making traditional HTML scraping impossible
-2. **Network Analysis**: Used browser DevTools (Network tab) to inspect XHR/Fetch requests
-3. **Found Two Key Endpoints**:
-   
-   **List API** - Returns paginated job listings:
-   ```
-   https://gateway.bdjobs.com/recruitment-account-test/api/JobSearch/GetJobSearch?isPro=1&rpp=50&pg=X
-   ```
-   - `isPro=1` returns ALL jobs (regular + premium + early access)
-   - `rpp=50` sets results per page
-   - `pg=X` is the page number
-   - Returns ~60 jobs per page (50 regular + 10 premium)
-
-   **Details API** - Returns complete job information, this URL was hidden inside the bundle used by Angular:
-   ```
-   https://gateway.bdjobs.com/ActtivejobsTest/api/JobSubsystem/jobDetails?jobId=X
-   ```
-   - Returns 31+ structured fields per job
-   - Much cleaner than parsing HTML
-   - No CSS class dependencies
-
-4. **Key Insights**:
-   - The API has no authentication requirements
-   - Rate limiting is lenient (we use 0.25s between list pages, no delay for details)
-   - Response format is consistent JSON
-   - Some fields contain HTML (we strip tags with BeautifulSoup)
-
-### Why This Is Better Than HTML Scraping
-
-| HTML Scraping (Old) | API Scraping (New) |
-|--------------------|--------------------|
-| Brittle CSS selectors(XPath is too complicated) | Structured JSON |
-| Breaks with layout changes | Stable API contract |
-| Incomplete data | 31+ comprehensive fields |
-| Slow parsing | Fast JSON parsing |
-| Complex error handling | Simple HTTP status codes |
-
-## Architecture
-
-### Current Implementation
-
-```
-┌─────────────────┐
-│   List API      │  Fetch all job IDs
-│   (110 pages)   │  0.25s delay between pages
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  ~5,500 Job IDs │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Details API    │  Batch processing (20 at a time)
-│  (per job)      │  No delay, connection pool limited
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Dynamic CSV    │  Automatically adds new columns
-│  31+ fields     │  UTF-8 encoded
-└─────────────────┘
-```
-
-### Features
-
-- **Dynamic CSV Columns**: Automatically detects and adds new API fields
-- **Concurrent Requests**: Processes jobs in parallel batches of 20
-- **Connection Pooling**: Max 5 concurrent connections to prevent overwhelming the API
-- **Retry Mechanism**: Up to 10 automatic retries for failed requests
-- **HTML Stripping**: Cleans HTML tags from API responses for readable CSV output
-- **Progress Tracking**: Real-time feedback during scraping
-- **Memory Efficient**: Processes jobs in batches, doesn't load all data at once
-
-### Data Extracted (31+ fields)
-
-- Job info: ID, title, nature (full-time/part-time), workplace, context
-- Company: name, business, address, website, logo
-- Requirements: education, experience, skills, age, gender, additional requirements
-- Compensation: salary range, min/max salary, other benefits
-- Application: deadlines, instructions, online apply option, email/URL
-- Location: job location
-- Dates: posted date, deadline
-
-### Rate Limiting Strategy
-
-We experimented with different rate limits and found:
-- List API: 0.25s delay is safe and fast
-- Details API: No delay needed with connection pooling (max 5 concurrent)
-- Batch processing prevents overwhelming the server
-
-### Error Handling
-
-- Network errors: Automatic retry up to 10 times
-- Invalid responses: Logged and skipped
-- Failed jobs tracked separately for batch retry
-
-### CSV Output
-
-- UTF-8 encoding for Bengali characters
-- Dynamically generated columns (future-proof for new API fields)
-- Alphabetically sorted columns for consistency
-- HTML tags stripped for readability
+- **Role:** Job ID, title, vacancies, nature (full-time/part-time), workplace, description, context
+- **Company:** Name, business type, address, website, logo
+- **Requirements:** Education, experience, skills, age, gender, additional requirements
+- **Compensation & Logistics:** Salary range (min/max), benefits, location, posted date, deadline, application method/URL
 
 ## Contributing
 
-This project is for educational purposes. If you find issues or improvements, feel free to open an issue or PR.
-
-## License
-
-Educational use only. Respect BDJobs.com's terms of service.
+Issues and PRs are welcome if BDJobs updates its API schema or endpoints.
